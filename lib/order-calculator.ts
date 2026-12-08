@@ -1,7 +1,7 @@
 import { getDb } from '@/lib/db'
 import { log } from '@/lib/logger'
 import { getPendingOrders } from '@/lib/orders'
-import { dayString, eventMultiplier, type SalesEvent } from '@/lib/prediction'
+import { getExpectedDailySales, getWeightedDailySales } from '@/lib/prediction'
 
 interface ProductForOrder {
   productId: number
@@ -58,21 +58,14 @@ export function calculateOrderList(supplierId: number, cycleDaysOverride?: numbe
     defaultCycleDays: supplier.order_cycle_days,
   }
 
-  // Get all active events with sub-event impact
-  const events = db.prepare(`
-    SELECT expected_date, duration_days, impact_percentage
-    FROM events
-    WHERE expected_date IS NOT NULL
-  `).all() as SalesEvent[]
-
   // Get products for this supplier (with specs and template for pricing)
   const products = db.prepare(`
-    SELECT p.id, p.sku, p.name, p.current_stock, p.manual_daily_sales, p.specs,
+    SELECT p.id, p.sku, p.name, p.current_stock, p.specs,
            st.fields as template_fields
     FROM products p
     LEFT JOIN spec_templates st ON p.spec_template_id = st.id
     WHERE p.supplier_id = ? AND p.active = 1 AND p.archived = 0
-  `).all(supplierId) as { id: number; sku: string; name: string; current_stock: number; manual_daily_sales: number | null; specs: string | null; template_fields: string | null }[]
+  `).all(supplierId) as { id: number; sku: string; name: string; current_stock: number; specs: string | null; template_fields: string | null }[]
 
   log('info', `Bestellijst fabrikant ${supplierId}: ${products.length} producten, coverageDays=${coverageDays} (lead=${supplier.lead_time_days} + inbound=${warehouseInbound} + marge=${safetyMargin} + cyclus=${cycleDays}${cycleDaysOverride !== undefined ? ' (wat-als)' : ''})`)
 
@@ -98,15 +91,8 @@ export function calculateOrderList(supplierId: number, cycleDaysOverride?: numbe
   const result: ProductForOrder[] = []
 
   for (const product of products) {
-    // Calculate average daily sales from sales_history
-    const salesData = db.prepare(`
-      SELECT SUM(quantity) as total, COUNT(DISTINCT date) as days
-      FROM sales_history
-      WHERE product_id = ? AND date >= date('now', '-90 days')
-    `).get(product.id) as { total: number | null; days: number }
-
-    const dailySales = product.manual_daily_sales
-      ?? (salesData.days > 0 ? (salesData.total || 0) / 90 : 0)
+    // Same sales basis as the stock status: weighted 12-week average (or the manual figure)
+    const dailySales = getWeightedDailySales(product.id)
 
     const { price: unitPrice, currency } = getUnitPrice(product.specs, product.template_fields)
     // Stock already on its way counts towards what we need (same statuses as stock-status.ts)
@@ -129,15 +115,13 @@ export function calculateOrderList(supplierId: number, cycleDaysOverride?: numbe
       continue
     }
 
-    // Calculate required stock day-by-day, accounting for events
-    let requiredStock = 0
-    for (let d = 0; d < coverageDays; d++) {
-      const date = new Date(today)
-      date.setDate(date.getDate() + d)
-      requiredStock += dailySales * eventMultiplier(dayString(date), events)
-    }
+    // Required stock day by day with the same event forecast as the stock status
+    const end = new Date(today)
+    end.setDate(end.getDate() + coverageDays - 1)
+    const requiredStock = coverageDays > 0
+      ? Math.ceil(getExpectedDailySales(product.sku, today, end).reduce((sum, d) => sum + d, 0))
+      : 0
 
-    requiredStock = Math.ceil(requiredStock)
     const toOrder = Math.max(0, requiredStock - product.current_stock - pendingQty)
 
     result.push({

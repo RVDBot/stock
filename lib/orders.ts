@@ -5,14 +5,19 @@ import { ORDER_STATUSES, type Order, type OrderInput, type OrderLine, type Order
 
 const PENDING_STATUSES = "('ordered', 'shipped')"
 
-// Stock on its way for one product — shared by stock-status and order-calculator
-export function getPendingOrders(db: Database.Database, productId: number): { quantity: number; expected_arrival: string | null }[] {
-  return db.prepare(`
-    SELECT po.quantity, o.expected_arrival
+// Stock on its way for one product — shared by stock-status and order-calculator. Without a known
+// arrival date the order is expected after the supplier's lead time (estimated = 1).
+export function getPendingOrders(db: Database.Database, productId: number): { quantity: number; expected_arrival: string; estimated: boolean }[] {
+  const rows = db.prepare(`
+    SELECT po.quantity,
+           COALESCE(o.expected_arrival, date(o.order_date, '+' || s.lead_time_days || ' days')) AS expected_arrival,
+           o.expected_arrival IS NULL AS estimated
     FROM purchase_orders po
     JOIN orders o ON o.id = po.order_id
+    JOIN suppliers s ON s.id = o.supplier_id
     WHERE po.product_id = ? AND o.status IN ${PENDING_STATUSES}
-  `).all(productId) as { quantity: number; expected_arrival: string | null }[]
+  `).all(productId) as { quantity: number; expected_arrival: string; estimated: number }[]
+  return rows.map(r => ({ ...r, estimated: r.estimated === 1 }))
 }
 
 export function listOrders(db: Database.Database, supplierId: number, filter: 'open' | 'all'): Order[] {

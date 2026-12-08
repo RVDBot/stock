@@ -19,6 +19,7 @@ export interface ProductStatus {
   supplierLeadTime: number | null
   pendingOrderQty: number
   pendingOrderArrival: string | null
+  pendingOrderArrivalEstimated: boolean // no arrival date entered: order date + supplier lead time
   dataWeeks: number
   price: number
 }
@@ -62,17 +63,13 @@ export function calculateProductStatus(productId: number): ProductStatus | null 
   const pendingOrders = getPendingOrders(db, productId)
 
   const totalPendingQty = pendingOrders.reduce((s, o) => s + o.quantity, 0)
-  const earliestArrival = pendingOrders
-    .filter(o => o.expected_arrival)
-    .sort((a, b) => a.expected_arrival!.localeCompare(b.expected_arrival!))[0]?.expected_arrival || null
+  const earliest = [...pendingOrders].sort((a, b) => a.expected_arrival.localeCompare(b.expected_arrival))[0]
 
   // Build map of day -> incoming stock
   const incomingByDay = new Map<number, number>()
   for (const po of pendingOrders) {
-    if (po.expected_arrival) {
-      const arrivalDay = arrivalDayIndex(po.expected_arrival, now)
-      incomingByDay.set(arrivalDay, (incomingByDay.get(arrivalDay) || 0) + po.quantity)
-    }
+    const arrivalDay = arrivalDayIndex(po.expected_arrival, now)
+    incomingByDay.set(arrivalDay, (incomingByDay.get(arrivalDay) || 0) + po.quantity)
   }
 
   // Day-by-day simulation
@@ -115,7 +112,8 @@ export function calculateProductStatus(productId: number): ProductStatus | null 
     supplierName: product.supplier_name,
     supplierLeadTime: product.lead_time_days,
     pendingOrderQty: totalPendingQty,
-    pendingOrderArrival: earliestArrival,
+    pendingOrderArrival: earliest?.expected_arrival ?? null,
+    pendingOrderArrivalEstimated: earliest?.estimated ?? false,
     dataWeeks: getDataWeeks(productId),
     price: product.price,
   }

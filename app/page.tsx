@@ -19,6 +19,7 @@ interface ProductStatus {
   supplierLeadTime: number | null
   pendingOrderQty: number
   pendingOrderArrival: string | null
+  pendingOrderArrivalEstimated: boolean
   dataWeeks: number
   price: number
 }
@@ -44,7 +45,7 @@ function getDisplayLabel(p: ProductStatus): string {
     if (p.pendingOrderArrival) {
       const days = Math.ceil((new Date(p.pendingOrderArrival).getTime() - Date.now()) / 86400000)
       if (days <= 0) return 'Verwacht vandaag'
-      return `Verwacht in ${days}d`
+      return `Verwacht in ${p.pendingOrderArrivalEstimated ? '±' : ''}${days}d`
     }
     return 'Besteld'
   }
@@ -246,7 +247,7 @@ export default function AlertsPage() {
                       {p.pendingOrderQty > 0 && (
                         <p className="text-[11px] text-accent mt-1 ml-8">
                           {formatNumber(p.pendingOrderQty)} stuks besteld
-                          {p.pendingOrderArrival && `, verwacht ${new Date(p.pendingOrderArrival).toLocaleDateString('nl-NL')}`}
+                          {p.pendingOrderArrival && `, verwacht ${p.pendingOrderArrivalEstimated ? 'rond ' : ''}${new Date(p.pendingOrderArrival).toLocaleDateString('nl-NL')}${p.pendingOrderArrivalEstimated ? ' (geschat op levertijd)' : ''}`}
                         </p>
                       )}
                       {p.dataWeeks < 12 && (

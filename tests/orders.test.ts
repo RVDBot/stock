@@ -37,7 +37,8 @@ describe('orders', () => {
     createOrder(db, { ...base, expected_arrival: null, lines: [{ product_id: 10, quantity: 7 }] })
     expect(getPendingOrders(db, 10).reduce((s, o) => s + o.quantity, 0)).toBe(57)
     setOrderStatus(db, a, 'received')
-    expect(getPendingOrders(db, 10)).toEqual([{ quantity: 7, expected_arrival: null }])
+    // Without an arrival date: order date + the supplier's 30 days lead time
+    expect(getPendingOrders(db, 10)).toEqual([{ quantity: 7, expected_arrival: '2026-10-31', estimated: true }])
   })
 
   it('filtert open orders', () => {
