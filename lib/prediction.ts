@@ -64,6 +64,36 @@ export function getDataWeeks(productId: number): number {
   return Math.floor((now.getTime() - firstDate.getTime()) / (7 * 86400000))
 }
 
+export interface SalesEvent {
+  expected_date: string | null
+  duration_days: number
+  impact_percentage: number
+}
+
+// Local calendar day as YYYY-MM-DD, so dates line up with the date-only strings in the database
+export function dayString(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+function addDays(day: string, n: number): string {
+  const d = new Date(`${day}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + n)
+  return d.toISOString().slice(0, 10)
+}
+
+// Sales multiplier for one day: the strongest event running that day. Overlapping events
+// (e.g. a sub-event inside its parent) are not added up.
+export function eventMultiplier(day: string, events: SalesEvent[]): number {
+  let multiplier = 1
+  for (const e of events) {
+    if (!e.expected_date) continue
+    if (day >= e.expected_date && day < addDays(e.expected_date, e.duration_days)) {
+      multiplier = Math.max(multiplier, (100 + e.impact_percentage) / 100)
+    }
+  }
+  return multiplier
+}
+
 /**
  * Interface for future ML model replacement.
  * Accepts SKU so a future ML model can be a drop-in replacement.
@@ -79,23 +109,13 @@ export function getExpectedDailySales(sku: string, startDate: Date, endDate: Dat
   const events = db.prepare(`
     SELECT expected_date, duration_days, impact_percentage FROM events
     WHERE expected_date IS NOT NULL
-  `).all() as { expected_date: string; duration_days: number; impact_percentage: number }[]
+  `).all() as SalesEvent[]
 
   const days: number[] = []
   const current = new Date(startDate)
 
   while (current <= endDate) {
-    let multiplier = 1
-
-    for (const event of events) {
-      const eventStart = new Date(event.expected_date)
-      const eventEnd = new Date(eventStart.getTime() + event.duration_days * 86400000)
-      if (current >= eventStart && current < eventEnd) {
-        multiplier = Math.max(multiplier, (100 + event.impact_percentage) / 100)
-      }
-    }
-
-    days.push(baseDailySales * multiplier)
+    days.push(baseDailySales * eventMultiplier(dayString(current), events))
     current.setDate(current.getDate() + 1)
   }
 

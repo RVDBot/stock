@@ -45,7 +45,9 @@ const inputClass = 'w-full text-[13px] px-3 py-2 rounded-lg bg-surface-0 border 
 const labelClass = 'text-[11px] text-text-tertiary font-semibold uppercase tracking-wider block mb-1'
 
 export default function OrderForm({ supplierId, products, order, onSaved, onCancel }: Props) {
-  const today = new Date().toISOString().split('T')[0]
+  // Local date: toISOString would give yesterday between midnight and 01:00/02:00
+  const now = new Date()
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
   const [orderDate, setOrderDate] = useState(order?.order_date || today)
   const [supplierRef, setSupplierRef] = useState(order?.supplier_ref || '')
   const [arrival, setArrival] = useState(order?.expected_arrival || '')

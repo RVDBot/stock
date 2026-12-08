@@ -1,12 +1,7 @@
 import { getDb } from '@/lib/db'
 import { log } from '@/lib/logger'
 import { getPendingOrders } from '@/lib/orders'
-
-interface Event {
-  expected_date: string | null
-  duration_days: number
-  impact_percentage: number
-}
+import { dayString, eventMultiplier, type SalesEvent } from '@/lib/prediction'
 
 interface ProductForOrder {
   productId: number
@@ -68,7 +63,7 @@ export function calculateOrderList(supplierId: number, cycleDaysOverride?: numbe
     SELECT expected_date, duration_days, impact_percentage
     FROM events
     WHERE expected_date IS NOT NULL
-  `).all() as Event[]
+  `).all() as SalesEvent[]
 
   // Get products for this supplier (with specs and template for pricing)
   const products = db.prepare(`
@@ -139,21 +134,7 @@ export function calculateOrderList(supplierId: number, cycleDaysOverride?: numbe
     for (let d = 0; d < coverageDays; d++) {
       const date = new Date(today)
       date.setDate(date.getDate() + d)
-
-      let eventMultiplier = 1
-      for (const event of events) {
-        if (!event.expected_date) continue
-        const eventStart = new Date(event.expected_date)
-        eventStart.setHours(0, 0, 0, 0)
-        const eventEnd = new Date(eventStart)
-        eventEnd.setDate(eventEnd.getDate() + event.duration_days)
-
-        if (date >= eventStart && date < eventEnd) {
-          eventMultiplier += event.impact_percentage / 100
-        }
-      }
-
-      requiredStock += dailySales * eventMultiplier
+      requiredStock += dailySales * eventMultiplier(dayString(date), events)
     }
 
     requiredStock = Math.ceil(requiredStock)

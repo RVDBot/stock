@@ -1,5 +1,5 @@
 import { getDb } from '@/lib/db'
-import { getExpectedDailySales, getWeightedDailySales, getDataWeeks } from '@/lib/prediction'
+import { getExpectedDailySales, getWeightedDailySales, getDataWeeks, dayString } from '@/lib/prediction'
 import { getPendingOrders } from '@/lib/orders'
 
 export type StockStatus = 'order_now' | 'soon' | 'on_track'
@@ -27,6 +27,14 @@ function getSettingNum(key: string, fallback: string): number {
   const db = getDb()
   const val = (db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined)?.value
   return parseInt(val || fallback, 10)
+}
+
+// Simulation day on which an order arrives. Due today or overdue but not received yet still
+// counts as arriving now, instead of dropping out of the simulation.
+export function arrivalDayIndex(expectedArrival: string, now: Date): number {
+  const today = new Date(`${dayString(now)}T00:00:00Z`).getTime()
+  const arrival = new Date(`${expectedArrival}T00:00:00Z`).getTime()
+  return Math.max(0, Math.round((arrival - today) / 86400000))
 }
 
 export function calculateProductStatus(productId: number): ProductStatus | null {
@@ -62,10 +70,8 @@ export function calculateProductStatus(productId: number): ProductStatus | null 
   const incomingByDay = new Map<number, number>()
   for (const po of pendingOrders) {
     if (po.expected_arrival) {
-      const arrivalDay = Math.floor((new Date(po.expected_arrival).getTime() - now.getTime()) / 86400000)
-      if (arrivalDay >= 0) {
-        incomingByDay.set(arrivalDay, (incomingByDay.get(arrivalDay) || 0) + po.quantity)
-      }
+      const arrivalDay = arrivalDayIndex(po.expected_arrival, now)
+      incomingByDay.set(arrivalDay, (incomingByDay.get(arrivalDay) || 0) + po.quantity)
     }
   }
 

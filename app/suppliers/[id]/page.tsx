@@ -325,6 +325,8 @@ export default function SupplierDetailPage({ params }: { params: Promise<{ id: s
       setLastSyncStatus(settings.last_sync_status || '')
       setWooUrl(settings.woo_url || '')
     }).finally(() => setLoading(false))
+    // Orders change what is on its way, so an open order list would show stale amounts
+    if (activeTab === 'orderlist') loadOrderList(whatIfCycle, true)
   }
 
   async function handleSync() {
