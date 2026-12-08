@@ -4,14 +4,15 @@ import { getDb } from '@/lib/db'
 import { encryptValue, decryptValue, isEncryptionEnabled } from '@/lib/encrypt'
 import { AI_FUNCTION_KEYS, modelSettingKey, maxTokensSettingKey } from '@/lib/ai-config'
 
-const READ_SECRET_KEYS = ['auth_password_hash', 'auth_session_token', 'woo_consumer_secret', 'claude_api_key']
-const ENCRYPTED_KEYS = new Set(['woo_consumer_secret', 'claude_api_key'])
+const READ_SECRET_KEYS = ['auth_password_hash', 'auth_session_token', 'woo_consumer_secret', 'claude_api_key', 'smtp_password']
+const ENCRYPTED_KEYS = new Set(['woo_consumer_secret', 'claude_api_key', 'smtp_password'])
 
 const ALLOWED_WRITE_KEYS = new Set([
   'woo_url', 'woo_consumer_key', 'woo_consumer_secret',
   'claude_api_key', 'ai_token_cap',
   ...AI_FUNCTION_KEYS.flatMap(fn => [modelSettingKey(fn), maxTokensSettingKey(fn)]),
   'warehouse_inbound_days', 'safety_margin_days',
+  'smtp_host', 'smtp_port', 'smtp_user', 'smtp_password', 'mail_from_name',
   'last_sync_at', 'last_sync_status',
   'ai_total_input_tokens', 'ai_total_output_tokens',
 ])
@@ -30,6 +31,7 @@ export async function GET(req: NextRequest) {
   const settings: Record<string, string> = {}
   let hasWooConsumerSecret = false
   let hasClaudeApiKey = false
+  let hasSmtpPassword = false
   for (const row of rows) {
     if (row.key === 'woo_consumer_secret' && row.value) {
       hasWooConsumerSecret = true
@@ -37,12 +39,16 @@ export async function GET(req: NextRequest) {
     if (row.key === 'claude_api_key' && row.value) {
       hasClaudeApiKey = true
     }
+    if (row.key === 'smtp_password' && row.value) {
+      hasSmtpPassword = true
+    }
     if (!READ_SECRET_KEYS.includes(row.key)) {
       settings[row.key] = row.value
     }
   }
   settings.has_woo_consumer_secret = hasWooConsumerSecret ? '1' : '0'
   settings.has_claude_api_key = hasClaudeApiKey ? '1' : '0'
+  settings.has_smtp_password = hasSmtpPassword ? '1' : '0'
   settings.encryption_enabled = isEncryptionEnabled() ? '1' : '0'
   return NextResponse.json({ settings })
 }

@@ -1,0 +1,66 @@
+import { describe, it, expect, beforeEach } from 'vitest'
+import Database from 'better-sqlite3'
+import { initSchema } from '@/lib/db'
+import { buildSupplierMail, supplierMailSubject } from '@/lib/supplier-mail'
+import { htmlToText, isEmailAddress } from '@/lib/mailer'
+
+let db: Database.Database
+
+beforeEach(() => {
+  db = new Database(':memory:')
+  initSchema(db)
+  db.prepare("INSERT INTO suppliers (id, name, lead_time_days, contact_name, contact_email) VALUES (1, 'Fab', 30, 'Lily Chen', 'lily@fab.cn')").run()
+  const fields = JSON.stringify([
+    { name: 'Length', type: 'number', unit: 'm', shared: true },
+    { name: 'Colour', type: 'select', shared: true },
+    { name: 'Material', type: 'fixed', fixedValue: 'PVC', shared: true },
+    { name: 'Price', type: 'price', currency: 'USD', shared: true },
+    { name: 'Margin', type: 'number', shared: false },
+  ])
+  db.prepare("INSERT INTO spec_templates (id, supplier_id, name, fields) VALUES (1, 1, 'Rope', ?)").run(fields)
+  db.prepare(`INSERT INTO products (id, woo_product_id, sku, name, supplier_id, spec_template_id, specs) VALUES
+    (10, 1, 'SRP3Z', 'Speed Rope 3m black', 1, 1, '{"Length":"3","Colour":"Black","Price":"1.20","Margin":"60"}'),
+    (11, 2, 'HAZ', 'Handle silver', 1, NULL, '{}')`).run()
+})
+
+describe('buildSupplierMail', () => {
+  it('zet regels met aantal en alleen de specs voor de fabrikant in een tabel', () => {
+    const mail = buildSupplierMail(db, 1, '2026-12-08', [
+      { product_id: 10, quantity: 500, supplier_code: 'R-3B' },
+      { product_id: 11, quantity: 200 },
+      { product_id: null, quantity: 50, supplier_description: 'New rope 2.5m green' },
+    ], 'Speed Rope Shop')!
+    expect(mail.to).toBe('lily@fab.cn')
+    expect(mail.subject).toBe('New order 202612')
+    const text = htmlToText(mail.html)
+    expect(text).toContain('Hi Lily,')
+    expect(text).toContain('Item\tCode\tLength\tColour\tMaterial\tPrice\tQuantity')
+    expect(text).toContain('Speed Rope 3m black\tR-3B\t3 m\tBlack\tPVC\t$1.20\t500')
+    expect(text).toContain('Handle silver\tHAZ\t\t\t\t\t200')
+    expect(text).toContain('New rope 2.5m green\t\t\t\t\t\t50')
+    expect(text).toContain('Total\t750')
+    expect(mail.html).not.toContain('Margin')
+    expect(mail.html).not.toContain('60')
+  })
+
+  it('escapet tekst uit de database', () => {
+    db.prepare("UPDATE products SET name = '<b>Rope</b> & co' WHERE id = 11").run()
+    const mail = buildSupplierMail(db, 1, '2026-12-08', [{ product_id: 11, quantity: 1 }], 'Shop')!
+    expect(mail.html).toContain('&lt;b&gt;Rope&lt;/b&gt; &amp; co')
+  })
+
+  it('geeft null voor een onbekende fabrikant', () => {
+    expect(buildSupplierMail(db, 99, '2026-12-08', [], 'Shop')).toBeNull()
+  })
+})
+
+describe('mail helpers', () => {
+  it('maakt het onderwerp uit de besteldatum', () => {
+    expect(supplierMailSubject('2027-01-31')).toBe('New order 202701')
+  })
+  it('accepteert alleen één geldig adres', () => {
+    expect(isEmailAddress('lily@fab.cn')).toBe(true)
+    expect(isEmailAddress('a@b.c, d@e.f')).toBe(false)
+    expect(isEmailAddress('geen adres')).toBe(false)
+  })
+})

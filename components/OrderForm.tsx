@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { apiFetch } from '@/lib/api'
 import { prepareImageForUpload } from '@/lib/image-resize'
+import SupplierMailDialog from '@/components/SupplierMailDialog'
 import type { ImportResult, MatchKind, Order } from '@/lib/order-types'
 
 interface ProductOption { productId: number; sku: string; name: string }
@@ -91,6 +92,7 @@ export default function OrderForm({ supplierId, products, order, onSaved, onCanc
   const [message, setMessage] = useState<{ kind: 'error' | 'warn' | 'info'; text: string } | null>(null)
   const [dragOver, setDragOver] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [mailOpen, setMailOpen] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
   const sortedProducts = [...products].sort((a, b) => a.name.localeCompare(b.name, 'nl'))
   // Products that exist in WooCommerce but are not published (e.g. disabled variations)
@@ -455,6 +457,17 @@ export default function OrderForm({ supplierId, products, order, onSaved, onCanc
             + Regel toevoegen
           </button>
           <div className="flex gap-2">
+            {draft && (
+              <button
+                type="button"
+                disabled={!canSave}
+                onClick={() => setMailOpen(true)}
+                title={canSave ? undefined : 'Vul eerst bij elke regel een product en aantal in'}
+                className="text-[12px] font-medium px-4 py-2 rounded-lg bg-surface-2 border border-border-subtle text-text-primary hover:bg-surface-3 disabled:opacity-40 transition-all duration-150"
+              >
+                Mail fabrikant
+              </button>
+            )}
             <button
               type="submit"
               disabled={!canSave}
@@ -474,6 +487,17 @@ export default function OrderForm({ supplierId, products, order, onSaved, onCanc
           </div>
         </div>
       </form>
+
+      {mailOpen && (
+        <SupplierMailDialog
+          order={buildPayload(filledLines)}
+          // No autosave may land while the mail goes out and the draft is placed
+          onSending={() => { placed.current = true; if (saveTimer.current) clearTimeout(saveTimer.current) }}
+          onFailed={() => { placed.current = false }}
+          onSent={onSaved}
+          onClose={() => setMailOpen(false)}
+        />
+      )}
     </div>
   )
 }
