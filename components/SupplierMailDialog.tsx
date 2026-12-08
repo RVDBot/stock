@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { apiFetch } from '@/lib/api'
 
 interface Props {
@@ -88,13 +89,14 @@ export default function SupplierMailDialog({ order, onSending, onFailed, onSent,
 
   const canSend = loaded && !sending && to.trim() !== '' && subject.trim() !== ''
 
-  return (
+  // Rendered in <body>: inside the animated order form, `fixed` would be relative to the form
+  return createPortal(
     <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => !sending && onClose()}>
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="supplier-mail-title"
-        className="bg-surface-1 rounded-2xl border border-border-subtle p-5 w-full max-w-4xl max-h-[90vh] flex flex-col"
+        className="bg-surface-1 rounded-2xl border border-border-subtle p-5 w-full max-w-6xl max-h-[90vh] flex flex-col"
         onClick={e => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-2 mb-4">
@@ -158,6 +160,7 @@ export default function SupplierMailDialog({ order, onSending, onFailed, onSent,
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

@@ -2,11 +2,14 @@ services:
   stock-dashboard:
     image: ghcr.io/rvdbot/stock:latest
     ports:
-      - "3100:3100"
+      # Only on the Docker host bridge: Nginx Proxy Manager forwards stock.speedropeshop.com here
+      - "172.17.0.1:3100:3100"
     volumes:
       - ./data:/app/data
     environment:
       - DATABASE_PATH=/app/data/stock-dashboard.db
       - CRON_SECRET=${CRON_SECRET:?Set CRON_SECRET in .env (min 16 chars)}
+      # Encrypts the secrets in the settings table; losing it means re-entering them
+      - ENCRYPTION_KEY=${ENCRYPTION_KEY:?Set ENCRYPTION_KEY in .env}
       - PORT=3100
     restart: unless-stopped

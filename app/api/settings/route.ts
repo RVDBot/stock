@@ -2,10 +2,11 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAuth } from '@/lib/auth-guard'
 import { getDb } from '@/lib/db'
 import { encryptValue, decryptValue, isEncryptionEnabled } from '@/lib/encrypt'
+import { SECRET_SETTING_KEYS } from '@/lib/secrets'
 import { AI_FUNCTION_KEYS, modelSettingKey, maxTokensSettingKey } from '@/lib/ai-config'
 
-const READ_SECRET_KEYS = ['auth_password_hash', 'auth_session_token', 'woo_consumer_secret', 'claude_api_key', 'smtp_password']
-const ENCRYPTED_KEYS = new Set(['woo_consumer_secret', 'claude_api_key', 'smtp_password'])
+const READ_SECRET_KEYS = ['auth_password_hash', 'auth_session_token', ...SECRET_SETTING_KEYS]
+const ENCRYPTED_KEYS = new Set(SECRET_SETTING_KEYS)
 
 const ALLOWED_WRITE_KEYS = new Set([
   'woo_url', 'woo_consumer_key', 'woo_consumer_secret',
