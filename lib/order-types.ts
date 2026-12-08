@@ -1,8 +1,11 @@
 // Shared order types — safe to import from client components
 
-export type OrderStatus = 'ordered' | 'shipped' | 'received'
-export const ORDER_STATUSES: OrderStatus[] = ['ordered', 'shipped', 'received']
+// draft = being put together, saved automatically; it counts nowhere until placed
+export type PlacedStatus = 'ordered' | 'shipped' | 'received'
+export type OrderStatus = 'draft' | PlacedStatus
+export const ORDER_STATUSES: PlacedStatus[] = ['ordered', 'shipped', 'received']
 export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
+  draft: 'Concept',
   ordered: 'Besteld',
   shipped: 'Verzonden',
   received: 'Ontvangen',

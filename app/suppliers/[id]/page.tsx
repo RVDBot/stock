@@ -149,8 +149,8 @@ export default function SupplierDetailPage({ params }: { params: Promise<{ id: s
   })
 
   // Order form state
-  const [showOrderForm, setShowOrderForm] = useState(false)
   const [editingOrder, setEditingOrder] = useState<Order | null>(null)
+  const [startingOrder, setStartingOrder] = useState(false)
   const [copied, setCopied] = useState(false)
   const [activeTab, setActiveTab] = useState<'products' | 'orderlist' | 'templates'>('products')
   const [orderList, setOrderList] = useState<OrderListProduct[]>([])
@@ -484,9 +484,31 @@ export default function SupplierDetailPage({ params }: { params: Promise<{ id: s
     onTrack: products.filter(p => p.status === 'on_track').length,
   }), [products])
 
+  // Opens the order page on this supplier's draft, or on a new one
+  async function startOrder() {
+    setStartingOrder(true)
+    try {
+      const now = new Date()
+      const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+      const res = await apiFetch('/api/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ draft: true, supplier_id: parseInt(id, 10), order_date: today }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.id) {
+        alert(data.error || 'Bestelling starten mislukt')
+        return
+      }
+      window.location.href = `/suppliers/${id}/orders/${data.id}`
+    } finally {
+      setStartingOrder(false)
+    }
+  }
+
   function getOrdersForProduct(productId: number) {
     return orders
-      .filter(o => o.status !== 'received')
+      .filter(o => o.status === 'ordered' || o.status === 'shipped')
       .flatMap(o => o.lines
         .filter(l => l.product_id === productId)
         .map(l => ({ id: o.id, quantity: l.quantity, expected_arrival: o.expected_arrival, status: o.status })))
@@ -815,24 +837,25 @@ export default function SupplierDetailPage({ params }: { params: Promise<{ id: s
                     {copied ? 'Gekopieerd!' : 'Kopieer bestellijst'}
                   </button>
                   <button
-                    onClick={() => { setEditingOrder(null); setShowOrderForm(!showOrderForm) }}
-                    className="text-[12px] font-medium px-3 py-1.5 rounded-lg bg-accent text-white hover:bg-accent-hover transition-all duration-150"
+                    onClick={startOrder}
+                    disabled={startingOrder}
+                    className="text-[12px] font-medium px-3 py-1.5 rounded-lg bg-accent text-white hover:bg-accent-hover disabled:opacity-60 transition-all duration-150"
                   >
-                    Bestelling registreren
+                    {orders.some(o => o.status === 'draft') ? 'Verder met concept' : 'Bestelling registreren'}
                   </button>
                 </div>
               </div>
             </div>
 
-            {/* Order form */}
-            {(showOrderForm || editingOrder) && (
+            {/* Edit a placed order (new orders get their own page) */}
+            {editingOrder && (
               <OrderForm
-                key={editingOrder?.id ?? 'new'}
+                key={editingOrder.id}
                 supplierId={parseInt(id, 10)}
                 products={products}
-                order={editingOrder ?? undefined}
-                onSaved={() => { setShowOrderForm(false); setEditingOrder(null); loadData() }}
-                onCancel={() => { setShowOrderForm(false); setEditingOrder(null) }}
+                order={editingOrder}
+                onSaved={() => { setEditingOrder(null); loadData() }}
+                onCancel={() => setEditingOrder(null)}
               />
             )}
 
@@ -1537,7 +1560,7 @@ export default function SupplierDetailPage({ params }: { params: Promise<{ id: s
             {/* Orders overview */}
             <OrderHistory
               orders={orders}
-              onEdit={o => { setShowOrderForm(false); setEditingOrder(o); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
+              onEdit={o => { setEditingOrder(o); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
               onChanged={loadData}
             />
           </>

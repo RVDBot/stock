@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import Database from 'better-sqlite3'
 import { initSchema } from '@/lib/db'
-import { createOrder, updateOrder, setOrderStatus, deleteOrder, listOrders, getPendingOrders, validateOrderInput } from '@/lib/orders'
+import { createOrder, updateOrder, setOrderStatus, deleteOrder, listOrders, getPendingOrders, validateOrderInput, getOrCreateDraft, getOrder, saveDraft } from '@/lib/orders'
 import { getAliasMap } from '@/lib/aliases'
 
 let db: Database.Database
@@ -104,3 +104,54 @@ describe('regels zonder product', () => {
   })
 })
 
+
+describe('concepten', () => {
+  it('pakt het bestaande concept van de leverancier op in plaats van een nieuw te maken', () => {
+    const a = getOrCreateDraft(db, 1, '2026-12-08')
+    expect(getOrCreateDraft(db, 1, '2026-12-09')).toBe(a)
+    expect(getOrder(db, a)).toMatchObject({ status: 'draft', order_date: '2026-12-08', lines: [] })
+  })
+
+  it('slaat onvolledige regels op, telt niet mee als onderweg en heeft nog geen bijwerkingen', () => {
+    db.prepare("INSERT INTO products (id, woo_product_id, sku, name, archived) VALUES (12, 3, 'SKU-NEW', 'Nieuw', 1)").run()
+    const id = getOrCreateDraft(db, 1, '2026-12-08')
+    const parsed = validateOrderInput({ ...base, lines: [
+      { product_id: 10, quantity: 40 },
+      { product_id: null, quantity: null },
+      { product_id: 12, quantity: 5, supplier_code: 'NW-1', remember: true },
+    ] }, { draft: true })
+    expect(parsed.ok).toBe(true)
+    if (!parsed.ok) return
+    expect(saveDraft(db, id, parsed.value)).toBe(true)
+    expect(getOrder(db, id)!.lines.map(l => [l.product_id, l.quantity])).toEqual([[10, 40], [null, 0], [12, 5]])
+    expect(getPendingOrders(db, 10)).toEqual([])
+    expect((db.prepare('SELECT supplier_id FROM products WHERE id = 12').get() as { supplier_id: number | null }).supplier_id).toBeNull()
+    expect(getAliasMap(db, 1).has('nw1')).toBe(false)
+  })
+
+  it('wordt bij plaatsen een echte bestelling, en kan daarna niet meer als concept worden overschreven', () => {
+    const id = getOrCreateDraft(db, 1, '2026-12-08')
+    const input = { ...base, lines: [{ product_id: 10, quantity: 40, supplier_code: 'X1', remember: true }] }
+    expect(saveDraft(db, id, input, true)).toBe(true)
+    expect(getOrder(db, id)!.status).toBe('ordered')
+    expect(getPendingOrders(db, 10).reduce((s, o) => s + o.quantity, 0)).toBe(40)
+    expect(getAliasMap(db, 1).get('x1')).toBe(10)
+    expect(saveDraft(db, id, input)).toBe(false)
+    // A new registration starts a fresh draft
+    expect(getOrCreateDraft(db, 1, '2026-12-08')).not.toBe(id)
+  })
+
+  it('verandert een concept niet via een losse statuswijziging of een gewone update', () => {
+    const id = getOrCreateDraft(db, 1, '2026-12-08')
+    expect(setOrderStatus(db, id, 'received')).toBe(false)
+    expect(updateOrder(db, id, { ...base, lines: [{ product_id: 10, quantity: 1 }] })).toBe(false)
+    expect(getOrder(db, id)!.status).toBe('draft')
+  })
+
+  it('valideert een concept soepel maar het plaatsen streng', () => {
+    const empty = { supplier_id: 1, order_date: '2026-12-08', lines: [] }
+    expect(validateOrderInput(empty, { draft: true }).ok).toBe(true)
+    expect(validateOrderInput(empty).ok).toBe(false)
+    expect(validateOrderInput({ ...empty, lines: [{ product_id: 10, quantity: -1 }] }, { draft: true }).ok).toBe(false)
+  })
+})

@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { apiFetch } from '@/lib/api'
 import FulfilmentMailDialog from '@/components/FulfilmentMailDialog'
-import { ORDER_STATUSES, ORDER_STATUS_LABELS, type Order, type OrderStatus } from '@/lib/order-types'
+import { ORDER_STATUSES, ORDER_STATUS_LABELS, type Order, type OrderStatus, type PlacedStatus } from '@/lib/order-types'
 
 interface Props {
   orders: Order[]
@@ -12,6 +12,7 @@ interface Props {
 }
 
 const STATUS_COLORS: Record<OrderStatus, string> = {
+  draft: 'text-text-tertiary',
   ordered: 'text-accent',
   shipped: 'text-warning',
   received: 'text-success',
@@ -35,7 +36,7 @@ export default function OrderHistory({ orders, onEdit, onChanged }: Props) {
     })
   }
 
-  async function changeStatus(order: Order, status: OrderStatus) {
+  async function changeStatus(order: Order, status: PlacedStatus) {
     await apiFetch('/api/orders', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -93,7 +94,7 @@ export default function OrderHistory({ orders, onEdit, onChanged }: Props) {
                 style={{ animationDelay: `${Math.min(i * 20, 400)}ms` }}
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <button onClick={() => toggle(o.id)} className="flex-1 min-w-0 text-left">
+                  <button onClick={() => toggle(o.id)} className="flex-1 min-w-0 text-left" aria-expanded={isOpen}>
                     <div className="flex items-center gap-2 mb-0.5">
                       <span className="text-text-tertiary text-[11px]">{isOpen ? '▾' : '▸'}</span>
                       <span className="text-text-primary text-[13px] font-semibold">
@@ -107,22 +108,28 @@ export default function OrderHistory({ orders, onEdit, onChanged }: Props) {
                       )}
                     </div>
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-text-secondary ml-4">
-                      <span>Besteld: {formatDate(o.order_date)}</span>
+                      <span>{o.status === 'draft' ? 'Gestart' : 'Besteld'}: {formatDate(o.order_date)}</span>
                       <span>{o.lines.length} {o.lines.length === 1 ? 'regel' : 'regels'}, {totalQty.toLocaleString('nl-NL')} stuks</span>
                       {o.expected_arrival && <span>Verwacht: {formatDate(o.expected_arrival)}</span>}
                       {o.notes && <span className="text-text-tertiary">{o.notes}</span>}
                     </div>
                   </button>
                   <div className="flex items-center gap-1 shrink-0">
-                    <select
-                      value={o.status}
-                      onChange={e => changeStatus(o, e.target.value as OrderStatus)}
-                      className="text-[12px] px-2 py-1.5 rounded-lg bg-surface-0 border border-border-subtle text-text-primary"
-                    >
-                      {ORDER_STATUSES.map(s => <option key={s} value={s}>{ORDER_STATUS_LABELS[s]}</option>)}
-                    </select>
-                    <button onClick={() => setMailOrderId(o.id)} className={btn}>Mail fulfilment</button>
-                    <button onClick={() => onEdit(o)} className={btn}>Bewerken</button>
+                    {o.status === 'draft' ? (
+                      <a href={`/suppliers/${o.supplier_id}/orders/${o.id}`} className={btn}>Verder bewerken</a>
+                    ) : (
+                      <>
+                        <select
+                          value={o.status}
+                          onChange={e => changeStatus(o, e.target.value as PlacedStatus)}
+                          className="text-[12px] px-2 py-1.5 rounded-lg bg-surface-0 border border-border-subtle text-text-primary"
+                        >
+                          {ORDER_STATUSES.map(s => <option key={s} value={s}>{ORDER_STATUS_LABELS[s]}</option>)}
+                        </select>
+                        <button onClick={() => setMailOrderId(o.id)} className={btn}>Mail fulfilment</button>
+                        <button onClick={() => onEdit(o)} className={btn}>Bewerken</button>
+                      </>
+                    )}
                     <button
                       onClick={() => remove(o)}
                       className="text-[12px] font-medium px-3 py-1.5 rounded-lg text-danger hover:bg-danger/10 transition-all duration-150"
