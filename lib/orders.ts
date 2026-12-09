@@ -1,7 +1,8 @@
 import type Database from 'better-sqlite3'
 import { upsertAlias } from '@/lib/aliases'
+import { getDefaultShippingAddressId } from '@/lib/shipping'
 import { isInt, isPositiveInt, isDateString } from '@/lib/validate'
-import { ORDER_STATUSES, type Order, type OrderInput, type OrderLine, type OrderLineInput, type OrderStatus, type PlacedStatus } from '@/lib/order-types'
+import { ORDER_STATUSES, SHIPPING_METHODS, type ShippingMethod, type Order, type OrderInput, type OrderLine, type OrderLineInput, type OrderStatus, type PlacedStatus } from '@/lib/order-types'
 
 const PENDING_STATUSES = "('ordered', 'shipped')"
 
@@ -23,10 +24,20 @@ export function getPendingOrders(db: Database.Database, productId: number): { qu
 export function listOrders(db: Database.Database, supplierId: number, filter: 'open' | 'all'): Order[] {
   const where = filter === 'open' ? `AND status IN ${PENDING_STATUSES}` : ''
   const orders = db.prepare(`SELECT * FROM orders WHERE supplier_id = ? ${where} ORDER BY order_date DESC, id DESC`)
-    .all(supplierId) as Omit<Order, 'lines'>[]
+    .all(supplierId) as OrderRow[]
   const linesStmt = db.prepare(LINES_SQL)
-  return orders.map(o => ({ ...o, lines: linesStmt.all(o.id) as OrderLine[] }))
+  return orders.map(o => toOrder(o, linesStmt.all(o.id) as OrderLine[]))
 }
+
+type OrderRow = Omit<Order, 'lines' | 'shipping_methods'> & { shipping_methods: string }
+
+// Shipping methods are stored as "air,sea"
+const toOrder = (row: OrderRow, lines: OrderLine[]): Order => ({
+  ...row,
+  shipping_methods: row.shipping_methods.split(',').filter((m): m is ShippingMethod => (SHIPPING_METHODS as string[]).includes(m)),
+  lines,
+})
+const methodsValue = (input: OrderInput) => (input.shipping_methods ?? []).join(',')
 
 const LINES_SQL = `
   SELECT po.id, po.product_id, p.sku, p.name, po.quantity, po.supplier_code, po.supplier_description
@@ -47,19 +58,20 @@ export function getUnpublishedProducts(db: Database.Database, supplierId: number
 }
 
 export function getOrder(db: Database.Database, id: number): Order | null {
-  const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(id) as Omit<Order, 'lines'> | undefined
+  const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(id) as OrderRow | undefined
   if (!order) return null
-  return { ...order, lines: db.prepare(LINES_SQL).all(id) as OrderLine[] }
+  return toOrder(order, db.prepare(LINES_SQL).all(id) as OrderLine[])
 }
 
 // "Bestelling registreren" picks up where the last draft for this supplier left off, so
-// drafts don't pile up; only when there is none a new, empty one is made
+// drafts don't pile up; only when there is none a new, empty one is made (shipping to the default address)
 export function getOrCreateDraft(db: Database.Database, supplierId: number, orderDate: string): number {
   return db.transaction(() => {
     const existing = db.prepare("SELECT id FROM orders WHERE supplier_id = ? AND status = 'draft' ORDER BY id DESC LIMIT 1")
       .get(supplierId) as { id: number } | undefined
     if (existing) return existing.id
-    const r = db.prepare("INSERT INTO orders (supplier_id, order_date, status) VALUES (?, ?, 'draft')").run(supplierId, orderDate)
+    const r = db.prepare("INSERT INTO orders (supplier_id, order_date, status, shipping_address_id) VALUES (?, ?, 'draft', ?)")
+      .run(supplierId, orderDate, getDefaultShippingAddressId(db))
     return Number(r.lastInsertRowid)
   })()
 }
@@ -87,8 +99,8 @@ function insertLines(db: Database.Database, orderId: number, input: OrderInput, 
 
 export function createOrder(db: Database.Database, input: OrderInput): number {
   return db.transaction(() => {
-    const r = db.prepare('INSERT INTO orders (supplier_id, order_date, supplier_ref, expected_arrival, notes) VALUES (?, ?, ?, ?, ?)')
-      .run(input.supplier_id, input.order_date, input.supplier_ref || null, input.expected_arrival || null, input.notes || null)
+    const r = db.prepare('INSERT INTO orders (supplier_id, order_date, supplier_ref, expected_arrival, notes, shipping_address_id, shipping_methods) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(input.supplier_id, input.order_date, input.supplier_ref || null, input.expected_arrival || null, input.notes || null, input.shipping_address_id ?? null, methodsValue(input))
     const orderId = Number(r.lastInsertRowid)
     insertLines(db, orderId, input)
     return orderId
@@ -97,8 +109,9 @@ export function createOrder(db: Database.Database, input: OrderInput): number {
 
 export function updateOrder(db: Database.Database, id: number, input: OrderInput): boolean {
   return db.transaction(() => {
-    const r = db.prepare("UPDATE orders SET supplier_id = ?, order_date = ?, supplier_ref = ?, expected_arrival = ?, notes = ? WHERE id = ? AND status != 'draft'")
-      .run(input.supplier_id, input.order_date, input.supplier_ref || null, input.expected_arrival || null, input.notes || null, id)
+    const r = db.prepare(`UPDATE orders SET supplier_id = ?, order_date = ?, supplier_ref = ?, expected_arrival = ?, notes = ?, shipping_address_id = ?, shipping_methods = ?
+      WHERE id = ? AND status != 'draft'`)
+      .run(input.supplier_id, input.order_date, input.supplier_ref || null, input.expected_arrival || null, input.notes || null, input.shipping_address_id ?? null, methodsValue(input), id)
     if (r.changes === 0) return false
     db.prepare('DELETE FROM purchase_orders WHERE order_id = ?').run(id)
     insertLines(db, id, input)
@@ -109,9 +122,10 @@ export function updateOrder(db: Database.Database, id: number, input: OrderInput
 // Autosave of a draft; with place = true it becomes a real order (input must then be fully validated)
 export function saveDraft(db: Database.Database, id: number, input: OrderInput, place = false): boolean {
   return db.transaction(() => {
-    const r = db.prepare(`UPDATE orders SET supplier_id = ?, order_date = ?, supplier_ref = ?, expected_arrival = ?, notes = ?, status = ?
+    const r = db.prepare(`UPDATE orders SET supplier_id = ?, order_date = ?, supplier_ref = ?, expected_arrival = ?, notes = ?, shipping_address_id = ?, shipping_methods = ?, status = ?
       WHERE id = ? AND status = 'draft'`)
-      .run(input.supplier_id, input.order_date, input.supplier_ref || null, input.expected_arrival || null, input.notes || null, place ? 'ordered' : 'draft', id)
+      .run(input.supplier_id, input.order_date, input.supplier_ref || null, input.expected_arrival || null, input.notes || null,
+        input.shipping_address_id ?? null, methodsValue(input), place ? 'ordered' : 'draft', id)
     if (r.changes === 0) return false
     db.prepare('DELETE FROM purchase_orders WHERE order_id = ?').run(id)
     insertLines(db, id, input, !place)
@@ -154,6 +168,12 @@ export function validateOrderInput(body: unknown, opts: { draft?: boolean } = {}
   const supplierRef = optionalText(b.supplier_ref, 100)
   const notes = optionalText(b.notes, 2000)
   if (supplierRef === undefined || notes === undefined) return { ok: false, error: 'Ongeldige tekstvelden' }
+  const addressId = b.shipping_address_id === undefined || b.shipping_address_id === null || b.shipping_address_id === '' ? null : b.shipping_address_id
+  if (addressId !== null && !isPositiveInt(addressId)) return { ok: false, error: 'Ongeldig verzendadres' }
+  const methods = b.shipping_methods === undefined || b.shipping_methods === null ? [] : b.shipping_methods
+  if (!Array.isArray(methods) || !methods.every(m => (SHIPPING_METHODS as unknown[]).includes(m))) {
+    return { ok: false, error: 'Ongeldige verzendwijze' }
+  }
   if (!Array.isArray(b.lines) || b.lines.length > 500 || (!draft && b.lines.length === 0)) {
     return { ok: false, error: 'Een bestelling heeft minimaal één regel nodig' }
   }
@@ -180,6 +200,9 @@ export function validateOrderInput(body: unknown, opts: { draft?: boolean } = {}
       supplier_ref: supplierRef,
       expected_arrival: isDateString(b.expected_arrival) ? b.expected_arrival : null,
       notes,
+      shipping_address_id: addressId,
+      // Always in the same order, whatever order they were ticked in
+      shipping_methods: SHIPPING_METHODS.filter(m => methods.includes(m)),
       lines,
     },
   }

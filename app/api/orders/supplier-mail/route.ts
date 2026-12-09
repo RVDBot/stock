@@ -19,7 +19,7 @@ export async function POST(req: NextRequest) {
     const parsed = validateOrderInput(body, { draft: true })
     if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 })
     const config = getMailConfig(db)
-    const mail = buildSupplierMail(db, parsed.value.supplier_id, parsed.value.order_date, parsed.value.lines, config?.fromName || MAIL_DEFAULTS.fromName)
+    const mail = buildSupplierMail(db, parsed.value, config?.fromName || MAIL_DEFAULTS.fromName)
     if (!mail) return NextResponse.json({ error: 'Fabrikant niet gevonden' }, { status: 404 })
     return NextResponse.json({ ...mail, from: config ? `${config.fromName} <${config.user}>` : null })
   }

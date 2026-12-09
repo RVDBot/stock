@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { apiFetch } from '@/lib/api'
 import FulfilmentMailDialog from '@/components/FulfilmentMailDialog'
-import { ORDER_STATUSES, ORDER_STATUS_LABELS, type Order, type OrderStatus, type PlacedStatus } from '@/lib/order-types'
+import { ORDER_STATUSES, ORDER_STATUS_LABELS, SHIPPING_METHOD_LABELS, type Order, type OrderStatus, type PlacedStatus } from '@/lib/order-types'
 
 interface Props {
   orders: Order[]
@@ -111,6 +111,11 @@ export default function OrderHistory({ orders, onEdit, onChanged }: Props) {
                       <span>{o.status === 'draft' ? 'Gestart' : 'Besteld'}: {formatDate(o.order_date)}</span>
                       <span>{o.lines.length} {o.lines.length === 1 ? 'regel' : 'regels'}, {totalQty.toLocaleString('nl-NL')} stuks</span>
                       {o.expected_arrival && <span>Verwacht: {formatDate(o.expected_arrival)}</span>}
+                      {o.shipping_methods.length > 0 && (
+                        <span>
+                          {o.shipping_methods.length > 1 ? 'Prijsopgave' : 'Via'}: {o.shipping_methods.map(m => SHIPPING_METHOD_LABELS[m].toLowerCase()).join(', ')}
+                        </span>
+                      )}
                       {o.notes && <span className="text-text-tertiary">{o.notes}</span>}
                     </div>
                   </button>

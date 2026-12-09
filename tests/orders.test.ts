@@ -3,6 +3,7 @@ import Database from 'better-sqlite3'
 import { initSchema } from '@/lib/db'
 import { createOrder, updateOrder, setOrderStatus, deleteOrder, listOrders, getPendingOrders, validateOrderInput, getOrCreateDraft, getOrder, saveDraft } from '@/lib/orders'
 import { getAliasMap } from '@/lib/aliases'
+import { saveShippingAddress, listShippingAddresses, archiveShippingAddress, getShippingAddress, validateShippingAddress } from '@/lib/shipping'
 
 let db: Database.Database
 
@@ -65,7 +66,7 @@ describe('validateOrderInput', () => {
   const ok = { supplier_id: 1, order_date: '2026-10-01', lines: [{ product_id: 10, quantity: 3 }] }
   it('accepteert een geldige order en maakt lege velden null', () => {
     const r = validateOrderInput({ ...ok, supplier_ref: '', expected_arrival: '', notes: '' })
-    expect(r).toEqual({ ok: true, value: { ...ok, supplier_ref: null, expected_arrival: null, notes: null, lines: [{ product_id: 10, quantity: 3, supplier_code: null, supplier_description: null, remember: false }] } })
+    expect(r).toEqual({ ok: true, value: { ...ok, supplier_ref: null, expected_arrival: null, notes: null, shipping_address_id: null, shipping_methods: [], lines: [{ product_id: 10, quantity: 3, supplier_code: null, supplier_description: null, remember: false }] } })
   })
   it('weigert een order zonder regels, met aantal 0, of met ongeldige datum', () => {
     expect(validateOrderInput({ ...ok, lines: [] }).ok).toBe(false)
@@ -154,5 +155,44 @@ describe('concepten', () => {
     expect(validateOrderInput(empty, { draft: true }).ok).toBe(true)
     expect(validateOrderInput(empty).ok).toBe(false)
     expect(validateOrderInput({ ...empty, lines: [{ product_id: 10, quantity: -1 }] }, { draft: true }).ok).toBe(false)
+  })
+})
+
+describe('verzending', () => {
+  const address = { label: 'Magazijn', company: null, contact_name: null, street: 'Weg 1', postal_code: null, city: 'Utrecht', country: 'Netherlands', phone: null }
+
+  it('bewaart verzendadres en verzendwijzen op de bestelling, in vaste volgorde', () => {
+    const addressId = saveShippingAddress(db, { ...address, is_default: false })!
+    const parsed = validateOrderInput({ ...base, shipping_address_id: addressId, shipping_methods: ['rail', 'air'], lines: [{ product_id: 10, quantity: 1 }] })
+    expect(parsed.ok).toBe(true)
+    if (!parsed.ok) return
+    const id = createOrder(db, parsed.value)
+    expect(getOrder(db, id)).toMatchObject({ shipping_address_id: addressId, shipping_methods: ['air', 'rail'] })
+    expect(validateOrderInput({ ...base, shipping_methods: ['boat'], lines: [{ product_id: 10, quantity: 1 }] }).ok).toBe(false)
+    expect(validateOrderInput({ ...base, shipping_address_id: 'x', lines: [{ product_id: 10, quantity: 1 }] }).ok).toBe(false)
+  })
+
+  it('een nieuw concept krijgt het standaardadres, en er is maar één standaard', () => {
+    const a = saveShippingAddress(db, { ...address, is_default: true })!
+    const b = saveShippingAddress(db, { ...address, label: 'Fulfilment', is_default: true })!
+    expect(listShippingAddresses(db).map(x => [x.id, x.is_default])).toEqual([[b, true], [a, false]])
+    const draftId = getOrCreateDraft(db, 1, '2026-12-01')
+    expect(getOrder(db, draftId)?.shipping_address_id).toBe(b)
+  })
+
+  it('archiveert een verwijderd adres zodat bestellingen het houden', () => {
+    const a = saveShippingAddress(db, { ...address, is_default: true })!
+    const id = createOrder(db, { ...base, shipping_address_id: a, lines: [{ product_id: 10, quantity: 1 }] })
+    expect(archiveShippingAddress(db, a)).toBe(true)
+    expect(listShippingAddresses(db)).toEqual([])
+    expect(getOrder(db, id)?.shipping_address_id).toBe(a)
+    expect(getShippingAddress(db, a)?.label).toBe('Magazijn')
+    expect(saveShippingAddress(db, { ...address, is_default: false }, a)).toBeNull()
+  })
+
+  it('vereist naam, straat, plaats en land', () => {
+    expect(validateShippingAddress({ ...address }).ok).toBe(true)
+    expect(validateShippingAddress({ ...address, country: '' }).ok).toBe(false)
+    expect(validateShippingAddress({ ...address, label: ' ' }).ok).toBe(false)
   })
 })

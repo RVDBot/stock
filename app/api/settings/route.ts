@@ -3,6 +3,7 @@ import { requireAuth } from '@/lib/auth-guard'
 import { getDb } from '@/lib/db'
 import { encryptValue, decryptValue, isEncryptionEnabled } from '@/lib/encrypt'
 import { SECRET_SETTING_KEYS } from '@/lib/secrets'
+import { COMPANY_SETTING_KEYS } from '@/lib/shipping'
 import { AI_FUNCTION_KEYS, modelSettingKey, maxTokensSettingKey } from '@/lib/ai-config'
 
 const READ_SECRET_KEYS = ['auth_password_hash', 'auth_session_token', ...SECRET_SETTING_KEYS]
@@ -14,6 +15,7 @@ const ALLOWED_WRITE_KEYS = new Set([
   ...AI_FUNCTION_KEYS.flatMap(fn => [modelSettingKey(fn), maxTokensSettingKey(fn)]),
   'warehouse_inbound_days', 'safety_margin_days',
   'smtp_host', 'smtp_port', 'smtp_user', 'smtp_password', 'mail_from_name',
+  ...COMPANY_SETTING_KEYS,
   'last_sync_at', 'last_sync_status',
   'ai_total_input_tokens', 'ai_total_output_tokens',
 ])

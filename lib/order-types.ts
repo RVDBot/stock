@@ -11,6 +11,24 @@ export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   received: 'Ontvangen',
 }
 
+// How the supplier ships; ticking more than one asks the supplier to quote each
+export type ShippingMethod = 'air' | 'sea' | 'rail'
+export const SHIPPING_METHODS: ShippingMethod[] = ['air', 'sea', 'rail']
+export const SHIPPING_METHOD_LABELS: Record<ShippingMethod, string> = { air: 'Lucht', sea: 'Zee', rail: 'Trein' }
+
+export interface ShippingAddress {
+  id: number
+  label: string
+  company: string | null
+  contact_name: string | null
+  street: string
+  postal_code: string | null
+  city: string
+  country: string
+  phone: string | null
+  is_default: boolean
+}
+
 export type MatchKind = 'memory' | 'confident' | 'uncertain' | 'none'
 
 export interface OrderLine {
@@ -31,6 +49,8 @@ export interface Order {
   expected_arrival: string | null
   status: OrderStatus
   notes: string | null
+  shipping_address_id: number | null
+  shipping_methods: ShippingMethod[]
   created_at: string
   lines: OrderLine[]
 }
@@ -49,6 +69,8 @@ export interface OrderInput {
   supplier_ref?: string | null
   expected_arrival?: string | null
   notes?: string | null
+  shipping_address_id?: number | null
+  shipping_methods?: ShippingMethod[]
   lines: OrderLineInput[]
 }
 

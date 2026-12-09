@@ -50,7 +50,7 @@ export async function POST(req: NextRequest) {
     const id = createOrder(getDb(), parsed.value)
     return NextResponse.json({ id }, { status: 201 })
   } catch {
-    return NextResponse.json({ error: 'Opslaan mislukt: onbekend product of leverancier' }, { status: 400 })
+    return NextResponse.json({ error: 'Opslaan mislukt: onbekend product, leverancier of verzendadres' }, { status: 400 })
   }
 }
 
@@ -83,7 +83,7 @@ export async function PUT(req: NextRequest) {
         ? NextResponse.json({ success: true })
         : NextResponse.json({ error: 'Dit concept is al geplaatst' }, { status: 409 })
     } catch {
-      return NextResponse.json({ error: 'Opslaan mislukt: onbekend product of leverancier' }, { status: 400 })
+      return NextResponse.json({ error: 'Opslaan mislukt: onbekend product, leverancier of verzendadres' }, { status: 400 })
     }
   }
 
@@ -94,7 +94,7 @@ export async function PUT(req: NextRequest) {
       ? NextResponse.json({ success: true })
       : NextResponse.json({ error: 'Bestelling niet gevonden' }, { status: 404 })
   } catch {
-    return NextResponse.json({ error: 'Opslaan mislukt: onbekend product of leverancier' }, { status: 400 })
+    return NextResponse.json({ error: 'Opslaan mislukt: onbekend product, leverancier of verzendadres' }, { status: 400 })
   }
 }
 

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import Nav from '@/components/Nav'
 import MailSettings from '@/components/MailSettings'
+import ShippingSettings from '@/components/ShippingSettings'
 import { apiFetch } from '@/lib/api'
 import type { ImportDataResult } from '@/lib/product-data'
 import { AI_FUNCTIONS, AI_FUNCTION_KEYS, FALLBACK_MODELS, MAX_TOKENS_LIMIT, modelSettingKey, maxTokensSettingKey, usageSettingKey, type AiFunction } from '@/lib/ai-config'
@@ -473,6 +474,8 @@ export default function SettingsPage() {
             </div>
 
             <MailSettings />
+
+            <ShippingSettings />
 
             {/* Evenement instellingen */}
             <div className="bg-surface-1 rounded-2xl border border-border-subtle p-5">

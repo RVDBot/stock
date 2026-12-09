@@ -3,6 +3,10 @@ import Database from 'better-sqlite3'
 import { initSchema } from '@/lib/db'
 import { buildSupplierMail, supplierMailSubject } from '@/lib/supplier-mail'
 import { htmlToText, isEmailAddress } from '@/lib/mailer'
+import { saveShippingAddress } from '@/lib/shipping'
+import type { OrderLineInput } from '@/lib/order-types'
+
+const order = (lines: OrderLineInput[]) => ({ supplier_id: 1, order_date: '2026-12-08', lines })
 
 let db: Database.Database
 
@@ -25,11 +29,11 @@ beforeEach(() => {
 
 describe('buildSupplierMail', () => {
   it('zet regels met aantal en alleen de specs voor de fabrikant in een tabel', () => {
-    const mail = buildSupplierMail(db, 1, '2026-12-08', [
+    const mail = buildSupplierMail(db, order([
       { product_id: 10, quantity: 500, supplier_code: 'R-3B' },
       { product_id: 11, quantity: 200 },
       { product_id: null, quantity: 50, supplier_description: 'New rope 2.5m green' },
-    ], 'Speed Rope Shop')!
+    ]), 'Speed Rope Shop')!
     expect(mail.to).toBe('lily@fab.cn')
     expect(mail.subject).toBe('New order 202612')
     const text = htmlToText(mail.html)
@@ -41,16 +45,42 @@ describe('buildSupplierMail', () => {
     expect(text).toContain('Total\t750')
     expect(mail.html).not.toContain('Margin')
     expect(mail.html).not.toContain('60')
+    // Nothing about shipping or our details when none is set
+    expect(text).not.toContain('Shipping address')
+    expect(text).not.toContain('Our details')
+    expect(text).not.toContain('freight')
+  })
+
+  it('vraagt een prijsopgave bij meerdere verzendwijzen en zet adres en bedrijfsgegevens erbij', () => {
+    const addressId = saveShippingAddress(db, {
+      label: 'Magazijn', company: 'Speed Rope Shop', contact_name: 'Ruben', street: 'Industrieweg 1\nUnit 4',
+      postal_code: '1234 AB', city: 'Utrecht', country: 'Netherlands', phone: '+31 6 12345678', is_default: true,
+    })!
+    const set = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)')
+    set.run('company_name', 'Speed Rope Shop B.V.')
+    set.run('company_vat', 'NL001234567B01')
+    set.run('company_eori', 'NL123456789')
+    const mail = buildSupplierMail(db, { ...order([{ product_id: 11, quantity: 1 }]), shipping_address_id: addressId, shipping_methods: ['air', 'sea', 'rail'] }, 'Shop')!
+    const text = htmlToText(mail.html)
+    expect(text).toContain('Please send us a quotation for shipping by air freight, sea freight and rail freight, so we can choose.')
+    expect(text).toContain('Shipping address\nSpeed Rope Shop\nAttn. Ruben\nIndustrieweg 1\nUnit 4\n1234 AB Utrecht\nNetherlands\nTel. +31 6 12345678')
+    expect(text).toContain('Our details\nSpeed Rope Shop B.V.\nVAT number: NL001234567B01\nEORI number: NL123456789')
+    expect(text).not.toContain('Phone:')
+  })
+
+  it('vraagt om één verzendwijze als er één is gekozen', () => {
+    const mail = buildSupplierMail(db, { ...order([{ product_id: 11, quantity: 1 }]), shipping_methods: ['sea'] }, 'Shop')!
+    expect(htmlToText(mail.html)).toContain('Please ship by sea freight.')
   })
 
   it('escapet tekst uit de database', () => {
     db.prepare("UPDATE products SET name = '<b>Rope</b> & co' WHERE id = 11").run()
-    const mail = buildSupplierMail(db, 1, '2026-12-08', [{ product_id: 11, quantity: 1 }], 'Shop')!
+    const mail = buildSupplierMail(db, order([{ product_id: 11, quantity: 1 }]), 'Shop')!
     expect(mail.html).toContain('&lt;b&gt;Rope&lt;/b&gt; &amp; co')
   })
 
   it('geeft null voor een onbekende fabrikant', () => {
-    expect(buildSupplierMail(db, 99, '2026-12-08', [], 'Shop')).toBeNull()
+    expect(buildSupplierMail(db, { ...order([]), supplier_id: 99 }, 'Shop')).toBeNull()
   })
 })
 

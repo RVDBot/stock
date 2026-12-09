@@ -275,6 +275,31 @@ export function initSchema(db: Database.Database) {
     })()
   }
 
+  // Where an order ships to and how; addresses are managed in the settings
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS shipping_addresses (
+      id           INTEGER PRIMARY KEY AUTOINCREMENT,
+      label        TEXT NOT NULL,
+      company      TEXT,
+      contact_name TEXT,
+      street       TEXT NOT NULL,
+      postal_code  TEXT,
+      city         TEXT NOT NULL,
+      country      TEXT NOT NULL,
+      phone        TEXT,
+      is_default   INTEGER NOT NULL DEFAULT 0,
+      archived     INTEGER NOT NULL DEFAULT 0,
+      created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+  `)
+  const orderCols = new Set((db.prepare("PRAGMA table_info(orders)").all() as { name: string }[]).map(c => c.name))
+  if (!orderCols.has('shipping_address_id')) {
+    db.exec(`
+      ALTER TABLE orders ADD COLUMN shipping_address_id INTEGER REFERENCES shipping_addresses(id);
+      ALTER TABLE orders ADD COLUMN shipping_methods TEXT NOT NULL DEFAULT '';
+    `)
+  }
+
   // WooCommerce orders already counted in sales_history, so overlapping syncs never count one twice
   const hadProcessedOrders = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'processed_orders'").get()
   if (!hadProcessedOrders) {

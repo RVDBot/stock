@@ -4,7 +4,7 @@ import { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'r
 import { apiFetch } from '@/lib/api'
 import { prepareImageForUpload } from '@/lib/image-resize'
 import SupplierMailDialog from '@/components/SupplierMailDialog'
-import type { ImportResult, MatchKind, Order } from '@/lib/order-types'
+import { SHIPPING_METHODS, SHIPPING_METHOD_LABELS, type ImportResult, type MatchKind, type Order, type ShippingAddress, type ShippingMethod } from '@/lib/order-types'
 
 interface ProductOption { productId: number; sku: string; name: string }
 
@@ -85,6 +85,9 @@ export default function OrderForm({ supplierId, products, order, onSaved, onCanc
   const [supplierRef, setSupplierRef] = useState(order?.supplier_ref || '')
   const [arrival, setArrival] = useState(order?.expected_arrival || '')
   const [notes, setNotes] = useState(order?.notes || '')
+  const [addressId, setAddressId] = useState<number | null>(order?.shipping_address_id ?? null)
+  const [methods, setMethods] = useState<ShippingMethod[]>(order?.shipping_methods ?? [])
+  const [addresses, setAddresses] = useState<ShippingAddress[] | null>(null)
   const [lines, setLines] = useState<LineState[]>(() => order
     ? order.lines.map(l => lineFromOrder(l, draft))
     : [emptyLine()])
@@ -102,6 +105,16 @@ export default function OrderForm({ supplierId, products, order, onSaved, onCanc
       .then(data => setUnpublished(Array.isArray(data) ? data : []))
       .catch(() => setUnpublished([]))
   }, [supplierId])
+
+  useEffect(() => {
+    apiFetch('/api/shipping-addresses').then(r => r.json())
+      .then(data => setAddresses(Array.isArray(data) ? data : []))
+      .catch(() => setAddresses([]))
+  }, [])
+
+  function toggleMethod(m: ShippingMethod) {
+    setMethods(prev => (prev.includes(m) ? prev.filter(x => x !== m) : SHIPPING_METHODS.filter(x => x === m || prev.includes(x))))
+  }
 
   async function analyze(raw: File) {
     setMessage(null)
@@ -203,6 +216,8 @@ export default function OrderForm({ supplierId, products, order, onSaved, onCanc
       supplier_ref: supplierRef,
       expected_arrival: arrival,
       notes,
+      shipping_address_id: addressId,
+      shipping_methods: methods,
       lines: forLines.map(l => {
         const quantity = parseInt(l.quantity, 10)
         return {
@@ -372,6 +387,46 @@ export default function OrderForm({ supplierId, products, order, onSaved, onCanc
             <label className={labelClass}>Notities</label>
             <input type="text" value={notes} onChange={e => setNotes(e.target.value)} className={inputClass} placeholder="Optioneel" />
           </div>
+        </div>
+
+        <div className="flex flex-wrap items-end gap-x-6 gap-y-3 mb-4">
+          <div className="min-w-0 flex-1 basis-72">
+            <label className={labelClass} htmlFor="order-address">Verzendadres</label>
+            <select
+              id="order-address"
+              value={addressId ?? ''}
+              onChange={e => setAddressId(e.target.value ? parseInt(e.target.value, 10) : null)}
+              className={inputClass}
+            >
+              <option value="">{addresses?.length === 0 ? 'Nog geen adressen, voeg ze toe bij Instellingen' : 'Geen verzendadres'}</option>
+              {/* A removed address stays on the orders that already used it */}
+              {addressId !== null && addresses && !addresses.some(a => a.id === addressId) && (
+                <option value={addressId}>Verwijderd adres</option>
+              )}
+              {addresses?.map(a => (
+                <option key={a.id} value={a.id}>{a.label} ({[a.city, a.country].join(', ')})</option>
+              ))}
+            </select>
+          </div>
+          <fieldset>
+            <legend className={labelClass}>Verzenden via</legend>
+            <div className="flex items-center gap-1">
+              {SHIPPING_METHODS.map(m => (
+                <label
+                  key={m}
+                  className={`flex items-center gap-1.5 text-[13px] px-3 py-2 rounded-lg border cursor-pointer transition-colors ${
+                    methods.includes(m) ? 'bg-accent/10 border-accent/40 text-text-primary' : 'bg-surface-0 border-border-subtle text-text-secondary hover:text-text-primary'
+                  }`}
+                >
+                  <input type="checkbox" checked={methods.includes(m)} onChange={() => toggleMethod(m)} />
+                  {SHIPPING_METHOD_LABELS[m]}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <p className="text-[12px] text-text-tertiary pb-2">
+            {methods.length > 1 ? 'Meerdere gekozen: de fabrikant krijgt de vraag om een prijsopgave per verzendwijze.' : 'Kies er meerdere voor een prijsopgave.'}
+          </p>
         </div>
 
         <div className="space-y-2 mb-3">
