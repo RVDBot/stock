@@ -40,7 +40,9 @@ describe('buildSupplierMail', () => {
     expect(text).toContain('Hi Lily,')
     expect(text).toContain('Item\tCode\tLength\tColour\tMaterial\tPrice\tQuantity')
     expect(text).toContain('Speed Rope 3m black\tR-3B\t3 m\tBlack\tPVC\t$1.20\t500')
-    expect(text).toContain('Handle silver\tHAZ\t\t\t\t\t200')
+    expect(text).toContain('Handle silver\t\t\t\t\t\t200')
+    expect(text).not.toContain('HAZ')
+    expect(text).not.toContain('SRP3Z')
     expect(text).toContain('New rope 2.5m green\t\t\t\t\t\t50')
     expect(text).toContain('Total\t750')
     expect(mail.html).not.toContain('Margin')
@@ -66,6 +68,12 @@ describe('buildSupplierMail', () => {
     expect(text).toContain('Shipping address\nSpeed Rope Shop\nAttn. Ruben\nIndustrieweg 1\nUnit 4\n1234 AB Utrecht\nNetherlands\nTel. +31 6 12345678')
     expect(text).toContain('Our details\nSpeed Rope Shop B.V.\nVAT number: NL001234567B01\nEORI number: NL123456789')
     expect(text).not.toContain('Phone:')
+  })
+
+  it('laat de kolom Code weg als geen regel een fabrikantcode heeft', () => {
+    const text = htmlToText(buildSupplierMail(db, order([{ product_id: 10, quantity: 5 }]), 'Shop')!.html)
+    expect(text).toContain('Item\tLength\tColour\tMaterial\tPrice\tQuantity')
+    expect(text).toContain('Speed Rope 3m black\t3 m\tBlack\tPVC\t$1.20\t5')
   })
 
   it('vraagt om één verzendwijze als er één is gekozen', () => {

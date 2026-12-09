@@ -45,7 +45,7 @@ export function buildSupplierMail(db: Database.Database, order: OrderInput, from
   if (!supplier) return null
 
   const productStmt = db.prepare(`
-    SELECT p.sku, p.name, p.specs, st.fields AS template_fields
+    SELECT p.name, p.specs, st.fields AS template_fields
     FROM products p LEFT JOIN spec_templates st ON st.id = p.spec_template_id
     WHERE p.id = ?
   `)
@@ -53,7 +53,7 @@ export function buildSupplierMail(db: Database.Database, order: OrderInput, from
   const columns: string[] = []
   const rows = lines.map(line => {
     const product = line.product_id !== null
-      ? productStmt.get(line.product_id) as { sku: string; name: string; specs: string | null; template_fields: string | null } | undefined
+      ? productStmt.get(line.product_id) as { name: string; specs: string | null; template_fields: string | null } | undefined
       : undefined
     const values: Record<string, string> = {}
     if (product?.template_fields) {
@@ -71,7 +71,8 @@ export function buildSupplierMail(db: Database.Database, order: OrderInput, from
     }
     return {
       item: product?.name || line.supplier_description || '',
-      code: line.supplier_code || product?.sku || '',
+      // Only the supplier's own code: our SKU means nothing to them
+      code: line.supplier_code || '',
       values,
       quantity: line.quantity,
     }
@@ -80,7 +81,8 @@ export function buildSupplierMail(db: Database.Database, order: OrderInput, from
   const th = 'border:1px solid #ccc;padding:6px 10px;text-align:left;background:#f2f2f2;'
   const td = 'border:1px solid #ccc;padding:6px 10px;text-align:left;'
   const tdNum = 'border:1px solid #ccc;padding:6px 10px;text-align:right;'
-  const headers = ['Item', 'Code', ...columns, 'Quantity']
+  const withCode = rows.some(r => r.code)
+  const headers = ['Item', ...(withCode ? ['Code'] : []), ...columns, 'Quantity']
   const firstName = supplier.contact_name?.trim().split(/\s+/)[0]
   const total = rows.reduce((s, r) => s + r.quantity, 0)
 
@@ -110,7 +112,7 @@ export function buildSupplierMail(db: Database.Database, order: OrderInput, from
     '<tbody>',
     ...rows.map(r => `<tr>${[
       `<td style="${td}">${escapeHtml(r.item)}</td>`,
-      `<td style="${td}">${escapeHtml(r.code)}</td>`,
+      ...(withCode ? [`<td style="${td}">${escapeHtml(r.code)}</td>`] : []),
       ...columns.map(c => `<td style="${td}">${escapeHtml(r.values[c] ?? '')}</td>`),
       `<td style="${tdNum}">${r.quantity.toLocaleString('en-US')}</td>`,
     ].join('')}</tr>`),
